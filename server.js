@@ -20,18 +20,18 @@ const ZIINA_API_URL = process.env.ZIINA_API_URL || 'https://api-v2.ziina.com/api
 const ZIINA_WEBHOOK_URL = (process.env.ZIINA_WEBHOOK_URL || 'https://www.jrzees.com/api/ziina-webhook').replace('https://jrzees.com', 'https://www.jrzees.com');
 const ziinaConfigured = !!(ZIINA_API_TOKEN && ZIINA_API_TOKEN.length >= 20 && !ZIINA_API_TOKEN.includes('XXXX'));
 
-// Currencies Ziina can process. Amounts are passed in the base (minor) units.
-const ZIINA_SUPPORTED = ['AED', 'USD', 'EUR', 'GBP', 'INR', 'SAR', 'QAR', 'KWD', 'OMR', 'BHD'];
-const ZIINA_3DECIMAL = new Set(['BHD', 'KWD', 'OMR']);
+// Store pricing in UAE Dirhams (AED / DHS)
+const PRICING = {
+  fan: 75,
+  player: 85,
+  retro: 100,
+  namePrinting: 15,
+  delivery: 20,
+};
 
-function ziinaBaseUnits(amountEur, currency) {
-  const rate = (exchangeRatesCache.rates && exchangeRatesCache.rates[currency]) || 1;
-  const value = amountEur * rate;
-  if (ZIINA_3DECIMAL.has(currency)) {
-    // Three-decimal currencies must be rounded to the nearest ten (fils)
-    return Math.round(Math.round(value * 1000 / 10) * 10);
-  }
-  return Math.round(value * 100);
+// Ziina charges strictly in AED (Dirhams). Amounts are passed in minor units (fils: 1 AED = 100 fils).
+function ziinaBaseUnits(amountAed) {
+  return Math.round(Number(amountAed || 0) * 100);
 }
 
 // Generic authenticated HTTPS call to the Ziina API
@@ -206,7 +206,7 @@ app.post('/api/ziina-webhook', express.raw({ type: 'application/json' }), async 
               address: addr?.street || 'N/A',
               country: addr?.country || 'N/A',
               total: fullOrder.total,
-              currencySymbol: '€',
+              currencySymbol: 'DHS',
               paymentStatus: 'Paid',
               paymentMethod: 'Ziina',
               createdTime: new Date().toISOString(),
@@ -223,7 +223,7 @@ app.post('/api/ziina-webhook', express.raw({ type: 'application/json' }), async 
               deliveryFee: fullOrder.delivery_fee,
               namePrintingFee: fullOrder.name_printing_fee,
               total: fullOrder.total,
-              currencySymbol: '€',
+              currencySymbol: 'DHS',
               paymentMethod: 'Online Payment (Ziina)',
               paymentStatus: 'Paid',
               createdTime: fullOrder.created_at || new Date().toISOString(),
@@ -464,81 +464,14 @@ app.get('/api/auth/me', authOptional, async (req, res) => {
   }
 });
 
-// ─── EXCHANGE RATES ──────────────────────────────────────────────────────────
+// ─── CURRENCY (AED / DIRHAMS ONLY) ──────────────────────────────────────────
 
-const DEFAULT_RATES = {
-  EUR: 1.0,
-  USD: 1.08,
-  GBP: 0.85,
-  CAD: 1.48,
-  AUD: 1.65,
-  JPY: 165.0,
-  INR: 90.0,
-  AED: 3.97,
-  SAR: 4.05,
-  CHF: 0.96,
-  BRL: 6.0,
-  MXN: 20.0
-};
-
-const CURRENCY_SYMBOLS = {
-  EUR: '€',
-  USD: '$',
-  GBP: '£',
-  CAD: 'CA$',
-  AUD: 'A$',
-  JPY: '¥',
-  INR: '₹',
-  AED: 'AED ',
-  SAR: 'SAR ',
-  CHF: 'CHF ',
-  BRL: 'R$',
-  MXN: 'MEX$'
-};
-
-let exchangeRatesCache = {
-  base: 'EUR',
-  rates: { ...DEFAULT_RATES },
-  timestamp: 0
-};
-
-function fetchLiveExchangeRates() {
-  return new Promise((resolve) => {
-    https.get('https://open.er-api.com/v6/latest/EUR', (res) => {
-      let body = '';
-      res.on('data', chunk => body += chunk);
-      res.on('end', () => {
-        try {
-          const json = JSON.parse(body);
-          if (json && json.rates) {
-            json.rates.EUR = 1.0;
-            exchangeRatesCache = {
-              base: 'EUR',
-              rates: { ...DEFAULT_RATES, ...json.rates },
-              timestamp: Date.now()
-            };
-            console.log('[ExchangeRates] Live rates updated from Open Exchange Rates API');
-            return resolve(exchangeRatesCache);
-          }
-        } catch (e) {}
-        resolve(exchangeRatesCache);
-      });
-    }).on('error', () => {
-      resolve(exchangeRatesCache);
-    });
-  });
-}
-
-app.get('/api/exchange-rates', async (req, res) => {
-  const ONE_HOUR = 3600000;
-  if (Date.now() - exchangeRatesCache.timestamp > ONE_HOUR) {
-    await fetchLiveExchangeRates();
-  }
+app.get('/api/exchange-rates', (req, res) => {
   res.json({
-    base: 'EUR',
-    rates: exchangeRatesCache.rates,
-    symbols: CURRENCY_SYMBOLS,
-    updated_at: new Date(exchangeRatesCache.timestamp || Date.now()).toISOString()
+    base: 'AED',
+    rates: { AED: 1.0 },
+    symbols: { AED: 'DHS' },
+    updated_at: new Date().toISOString()
   });
 });
 
@@ -553,16 +486,15 @@ app.get('/api/ziina-config', (req, res) => {
 app.post('/api/create-payment-intent', async (req, res) => {
   if (!ziinaConfigured) return res.status(503).json({ error: 'Ziina not configured. Use the legacy checkout endpoint /api/checkout instead.' });
   try {
-    const { customer_name, email, phone, address, country, notes, items, currency, checkout_id } = req.body;
+    const { customer_name, email, phone, address, country, notes, items, checkout_id } = req.body;
     if (!customer_name || !email || !address || !items || !items.length || !checkout_id) {
       return res.status(400).json({ error: 'Missing required fields' });
     }
 
-    // Ziina charges in the customer's selected currency when supported, else EUR
-    const currencyCode = (currency || 'EUR').toUpperCase();
-    const chargeCurrency = ZIINA_SUPPORTED.includes(currencyCode) ? currencyCode : 'EUR';
+    // Store charges strictly in AED (Dirhams)
+    const chargeCurrency = 'AED';
 
-    // Resolve variants and compute totals (base currency: EUR)
+    // Resolve variants and compute totals (in AED / Dirhams)
     let subtotal = 0;
     let namePrintingCount = 0;
 
@@ -574,16 +506,17 @@ app.post('/api/create-payment-intent', async (req, res) => {
       if (!variant) return res.status(400).json({ error: `Variant not found for jersey ${item.jersey_id}` });
       if (variant.stock < item.quantity) return res.status(400).json({ error: `Insufficient stock for ${item.version} - ${item.size}` });
 
+      const unitPrice = PRICING[variant.version] || Number(variant.price) || PRICING.fan;
       item.variant_id = variant.id;
-      item.price = variant.price;
-      subtotal += variant.price * item.quantity;
-      if (item.name_text && item.name_text.trim()) namePrintingCount++;
+      item.price = unitPrice;
+      subtotal += unitPrice * item.quantity;
+      if (item.name_text && item.name_text.trim()) namePrintingCount += (item.quantity || 1);
     }
 
-    const deliveryFee = 5;
-    const namePrintFee = namePrintingCount * 5;
+    const deliveryFee = PRICING.delivery;
+    const namePrintFee = namePrintingCount * PRICING.namePrinting;
     const total = subtotal + deliveryFee + namePrintFee;
-    const amount = ziinaBaseUnits(total, chargeCurrency);
+    const amount = ziinaBaseUnits(total);
 
     // Create or find customer & address
     let customer = await db.get('SELECT id FROM customers WHERE email = $1', [email]);
@@ -699,9 +632,9 @@ app.get('/api/teams/:slug', async (req, res) => {
 
 app.get('/api/jerseys', async (req, res) => {
   try {
-    const { team_id, featured, type, category, search } = req.query;
+    const { team_id, featured, type, category, subcategory, sub_category, search, sort, limit } = req.query;
     let sql = `
-      SELECT j.*, t.name as team_name, t.slug as team_slug,
+      SELECT j.*, t.name as team_name, t.slug as team_slug, t.country as team_country,
         (SELECT MIN(price) FROM variants WHERE jersey_id = j.id AND active = 1) as price_from,
         (SELECT MAX(price) FROM variants WHERE jersey_id = j.id AND active = 1) as price_to,
         (SELECT image_url FROM jersey_images WHERE jersey_id = j.id ORDER BY sort_order LIMIT 1) as image_url
@@ -718,35 +651,62 @@ app.get('/api/jerseys', async (req, res) => {
       conditions.push('j.featured = 1');
     }
 
-    const catFilter = (category || type || '').toLowerCase();
-    if (catFilter && catFilter !== 'all') {
+    const catFilter = (category || '').toLowerCase().trim();
+    const rawSub = (subcategory || sub_category || type || '').toLowerCase().trim();
+    const subFilter = (!rawSub && ['home', 'away', 'third', 'training', 'tracksuit', 'special', 'long-sleeve', 'long_sleeve'].includes(catFilter))
+      ? catFilter
+      : rawSub;
+
+    if (catFilter && catFilter !== 'all' && !['home', 'away', 'third', 'training', 'tracksuit', 'special', 'long-sleeve', 'long_sleeve'].includes(catFilter)) {
       if (catFilter === 'retro') {
         conditions.push(`(
-          j.type = 'retro' OR 
-          j.name ILIKE '%retro%' OR 
-          j.description ILIKE '%retro%' OR 
-          (j.season IS NOT NULL AND j.season != '' AND 
-           j.season NOT ILIKE '%2024%' AND j.season NOT ILIKE '%2025%' AND j.season NOT ILIKE '%2026%' AND 
-           j.season NOT ILIKE '%24/%' AND j.season NOT ILIKE '%25/%' AND j.season NOT ILIKE '%26/%')
+          LOWER(COALESCE(j.type, '')) = 'retro' OR
+          j.name ILIKE '%retro%' OR
+          COALESCE(j.description, '') ILIKE '%retro%' OR
+          (j.season IS NOT NULL AND j.season != '' AND
+           j.season NOT ILIKE '%2024%' AND j.season NOT ILIKE '%2025%' AND j.season NOT ILIKE '%2026%' AND j.season NOT ILIKE '%2027%' AND
+           j.season NOT ILIKE '%24/%' AND j.season NOT ILIKE '%25/%' AND j.season NOT ILIKE '%26/%' AND j.season NOT ILIKE '%27/%')
         )`);
-      } else if (catFilter === 'new' || catFilter === 'new drops' || catFilter === 'new-drops') {
+      } else if (catFilter === 'new' || catFilter === 'new drops' || catFilter === 'new-drops' || catFilter === 'new_drops') {
         conditions.push(`(
-          j.type = 'new' OR
-          j.name ILIKE '%new%' OR
-          j.season ILIKE '%2024%' OR
-          j.season ILIKE '%2025%' OR
-          j.season ILIKE '%2026%' OR
-          j.season ILIKE '%24/%' OR
-          j.season ILIKE '%25/%' OR
-          j.season ILIKE '%26/%'
+          LOWER(COALESCE(j.type, '')) != 'retro' AND
+          j.name NOT ILIKE '%retro%' AND
+          COALESCE(j.description, '') NOT ILIKE '%retro%' AND
+          (
+            LOWER(COALESCE(j.type, '')) = 'new' OR
+            j.name ILIKE '%new%' OR
+            j.season ILIKE '%2024%' OR
+            j.season ILIKE '%2025%' OR
+            j.season ILIKE '%2026%' OR
+            j.season ILIKE '%2027%' OR
+            j.season ILIKE '%24/%' OR
+            j.season ILIKE '%25/%' OR
+            j.season ILIKE '%26/%' OR
+            j.season ILIKE '%27/%'
+          )
         )`);
-      } else if (catFilter === 'training') {
-        conditions.push(`(j.type = 'training' OR j.name ILIKE '%training%' OR j.description ILIKE '%training%')`);
-      } else if (catFilter === 'tracksuit') {
-        conditions.push(`(j.type = 'tracksuit' OR j.name ILIKE '%tracksuit%' OR j.description ILIKE '%tracksuit%')`);
+      } else if (catFilter === 'clubs' || catFilter === 'club') {
+        conditions.push(`(LOWER(COALESCE(t.country, '')) != 'international' AND LOWER(t.name) != LOWER(COALESCE(t.country, '')))`);
+      } else if (catFilter === 'national' || catFilter === 'nations' || catFilter === 'national-teams') {
+        conditions.push(`(LOWER(t.name) = LOWER(COALESCE(t.country, '')))`);
       } else {
-        conditions.push(`j.type = $${params.length + 1}`);
+        conditions.push(`LOWER(COALESCE(j.type, '')) = $${params.length + 1}`);
         params.push(catFilter);
+      }
+    }
+
+    if (subFilter && subFilter !== 'all') {
+      if (subFilter === 'long-sleeve' || subFilter === 'long_sleeve') {
+        conditions.push(`(j.name ILIKE '%long sleeve%' OR j.name ILIKE '%long-sleeve%' OR COALESCE(j.description, '') ILIKE '%long sleeve%')`);
+      } else if (subFilter === 'training') {
+        conditions.push(`(LOWER(COALESCE(j.type, '')) = 'training' OR j.name ILIKE '%training%' OR COALESCE(j.description, '') ILIKE '%training%')`);
+      } else if (subFilter === 'tracksuit') {
+        conditions.push(`(LOWER(COALESCE(j.type, '')) = 'tracksuit' OR j.name ILIKE '%tracksuit%' OR COALESCE(j.description, '') ILIKE '%tracksuit%')`);
+      } else if (subFilter === 'retro') {
+        conditions.push(`(LOWER(COALESCE(j.type, '')) = 'retro' OR j.name ILIKE '%retro%')`);
+      } else {
+        conditions.push(`LOWER(COALESCE(j.type, '')) = $${params.length + 1}`);
+        params.push(subFilter);
       }
     }
 
@@ -765,15 +725,24 @@ app.get('/api/jerseys', async (req, res) => {
     }
 
     if (conditions.length) sql += ' WHERE ' + conditions.join(' AND ');
-    sql += ' ORDER BY j.featured DESC, t.name, j.name';
+    if (sort === 'new') {
+      sql += " ORDER BY COALESCE(j.season, '') DESC, j.featured DESC, j.id DESC";
+    } else {
+      sql += ' ORDER BY j.featured DESC, t.name, j.name';
+    }
+
+    const limitNum = parseInt(limit, 10);
+    if (Number.isFinite(limitNum) && limitNum > 0) {
+      sql += ` LIMIT ${Math.min(limitNum, 500)}`;
+    }
 
     const jerseys = await db.all(sql, params);
 
     const result = jerseys.map(j => ({
       ...j,
-      version_fan: 20,
-      version_player: 25,
-      version_retro: 25,
+      version_fan: PRICING.fan,
+      version_player: PRICING.player,
+      version_retro: PRICING.retro,
     }));
 
     res.json(result);
@@ -809,7 +778,7 @@ app.get('/api/jerseys/:id', async (req, res) => {
     const sizeMap = {};
     const sizeSet = new Set();
     for (const v of variants) {
-      versionPrices[v.version] = v.price;
+      versionPrices[v.version] = PRICING[v.version] || v.price;
       sizeSet.add(v.size);
       if (!sizeMap[v.version]) sizeMap[v.version] = [];
       sizeMap[v.version].push(v.size);
@@ -817,9 +786,9 @@ app.get('/api/jerseys/:id', async (req, res) => {
 
     res.json({
       ...jersey,
-      version_fan: versionPrices.fan || 20,
-      version_player: versionPrices.player || 25,
-      version_retro: versionPrices.retro || 25,
+      version_fan: versionPrices.fan || PRICING.fan,
+      version_player: versionPrices.player || PRICING.player,
+      version_retro: versionPrices.retro || PRICING.retro,
       image_url: images.length ? images[0].image_url : null,
       images,
       variants,
@@ -962,7 +931,7 @@ app.post('/api/checkout', async (req, res) => {
         [checkout_id]
       );
       if (existingOrder) {
-        return res.json({ order_id: existingOrder.id, total: existingOrder.total, delivery_fee: 5, name_printing_fee: 0, already_placed: true });
+        return res.json({ order_id: existingOrder.id, total: existingOrder.total, delivery_fee: PRICING.delivery, name_printing_fee: 0, already_placed: true });
       }
     }
 
@@ -987,7 +956,7 @@ app.post('/api/checkout', async (req, res) => {
           jersey_id: variant.jersey_id,
           version: variant.version,
           size: variant.size,
-          price: variant.price,
+          price: PRICING[variant.version] || Number(variant.price) || PRICING.fan,
           stock: variant.stock,
           quantity: item.quantity || 1,
           name_text: item.name_text || null,
@@ -1029,11 +998,13 @@ app.post('/api/checkout', async (req, res) => {
     let subtotal = 0;
     let namePrintingCount = 0;
     for (const item of cartItems) {
-      subtotal += item.price * item.quantity;
-      if (item.name_text && item.name_text.trim()) namePrintingCount++;
+      const unitPrice = PRICING[item.version] || Number(item.price) || PRICING.fan;
+      item.price = unitPrice;
+      subtotal += unitPrice * item.quantity;
+      if (item.name_text && item.name_text.trim()) namePrintingCount += (item.quantity || 1);
     }
-    const deliveryFee = 5;
-    const namePrintFee = namePrintingCount * 5;
+    const deliveryFee = PRICING.delivery;
+    const namePrintFee = namePrintingCount * PRICING.namePrinting;
     const total = subtotal + deliveryFee + namePrintFee;
 
     const pMethod = payment_method || 'COD';
@@ -1082,7 +1053,7 @@ app.post('/api/checkout', async (req, res) => {
         address,
         country: countryName,
         total,
-        currencySymbol: currency_symbol || '€',
+        currencySymbol: 'DHS',
         paymentStatus: pMethod === 'COD' ? 'Unpaid' : 'Paid',
         paymentMethod: pMethod,
         createdTime: new Date().toISOString(),
@@ -1097,7 +1068,7 @@ app.post('/api/checkout', async (req, res) => {
         address,
         country: countryName,
         total,
-        currencySymbol: currency_symbol || '€',
+        currencySymbol: 'DHS',
         paymentMethod: pMethod,
         items: notifItems,
       }).catch(err => console.error('sendCustomerEmail error:', err.message));
@@ -1125,7 +1096,7 @@ app.post('/api/orders', async (req, res) => {
         [checkout_id]
       );
       if (existingOrder) {
-        return res.json({ order_id: existingOrder.id, total: existingOrder.total, delivery_fee: 5, name_printing_fee: 0, already_placed: true });
+        return res.json({ order_id: existingOrder.id, total: existingOrder.total, delivery_fee: PRICING.delivery, name_printing_fee: 0, already_placed: true });
       }
     }
 
@@ -1140,14 +1111,15 @@ app.post('/api/orders', async (req, res) => {
       if (!variant) return res.status(400).json({ error: `Variant not found for jersey ${item.jersey_id}` });
       if (variant.stock < item.quantity) return res.status(400).json({ error: `Insufficient stock for ${item.version} - ${item.size}` });
 
+      const unitPrice = PRICING[variant.version] || Number(variant.price) || PRICING.fan;
       item.variant_id = variant.id;
-      item.price = variant.price;
-      subtotal += variant.price * item.quantity;
-      if (item.name_text && item.name_text.trim()) namePrintingCount++;
+      item.price = unitPrice;
+      subtotal += unitPrice * item.quantity;
+      if (item.name_text && item.name_text.trim()) namePrintingCount += (item.quantity || 1);
     }
 
-    const deliveryFee = 5;
-    const namePrintFee = namePrintingCount * 5;
+    const deliveryFee = PRICING.delivery;
+    const namePrintFee = namePrintingCount * PRICING.namePrinting;
     const total = subtotal + deliveryFee + namePrintFee;
 
     let customer = await db.get('SELECT id FROM customers WHERE email = $1', [email]);
@@ -1206,7 +1178,7 @@ app.post('/api/orders', async (req, res) => {
         address,
         country: countryName,
         total,
-        currencySymbol: currency_symbol || '€',
+        currencySymbol: 'DHS',
         paymentStatus: pMethod === 'COD' ? 'Unpaid' : 'Paid',
         paymentMethod: pMethod,
         createdTime: new Date().toISOString(),
@@ -1219,7 +1191,7 @@ app.post('/api/orders', async (req, res) => {
         address,
         country: countryName,
         total,
-        currencySymbol: currency_symbol || '€',
+        currencySymbol: 'DHS',
         paymentMethod: pMethod,
         items: notifItems,
       }).catch(err => console.error('sendCustomerEmail error:', err.message));
@@ -1288,7 +1260,7 @@ app.get('/api/orders/:id', async (req, res) => {
               address: order.address || 'N/A',
               country: order.address_country || 'N/A',
               total: order.total,
-              currencySymbol: '€',
+              currencySymbol: 'DHS',
               paymentStatus: 'Paid',
               paymentMethod: 'Ziina',
               createdTime: order.created_at || new Date().toISOString(),
@@ -1303,7 +1275,7 @@ app.get('/api/orders/:id', async (req, res) => {
               address: order.address || '',
               country: order.address_country || '',
               total: order.total,
-              currencySymbol: '€',
+              currencySymbol: 'DHS',
               paymentMethod: 'Ziina',
               items: notifItems,
               createdTime: order.created_at,
@@ -1345,7 +1317,7 @@ app.get('/api/orders/:id', async (req, res) => {
         deliveryFee: order.delivery_fee,
         namePrintingFee: order.name_printing_fee,
         total: order.total,
-        currencySymbol: '€',
+        currencySymbol: 'DHS',
         paymentMethod: order.payment_method === 'COD' ? 'Cash on Delivery' : 'Online Payment (Ziina)',
         paymentStatus: 'Paid',
         createdTime: order.created_at || new Date().toISOString(),
@@ -1440,7 +1412,7 @@ app.post('/api/admin/jerseys', adminRequired, async (req, res) => {
     if (!existing) {
       const versions = ['fan', 'player', 'retro'];
       const sizes = ['S', 'M', 'L', 'XL', '2XL'];
-      const prices = { fan: 20, player: 23, retro: 25 };
+      const prices = { fan: PRICING.fan, player: PRICING.player, retro: PRICING.retro };
       for (const ver of versions) {
         for (const sz of sizes) {
           const sku = `${jersey.id}-${ver}-${sz}`;
@@ -1795,7 +1767,7 @@ app.get('/jersey/:teamSlug/:jerseySlug', async (req, res) => {
   <meta property="og:image:height" content="800">
   <meta property="og:site_name" content="JRZEES">
   ${priceFrom ? `<meta property="product:price:amount" content="${priceFrom}">
-  <meta property="product:price:currency" content="EUR">` : ''}
+  <meta property="product:price:currency" content="AED">` : ''}
 
   <!-- Twitter Card -->
   <meta name="twitter:card" content="summary_large_image">
@@ -1820,7 +1792,7 @@ app.get('/jersey/:teamSlug/:jerseySlug', async (req, res) => {
     ${priceFrom ? `"offers": {
       "@type": "Offer",
       "price": "${priceFrom}",
-      "priceCurrency": "EUR",
+      "priceCurrency": "AED",
       "availability": "https://schema.org/InStock",
       "url": "${canonicalUrl}"
     },` : ''}
@@ -1850,7 +1822,7 @@ app.get('/jersey/:teamSlug/:jerseySlug', async (req, res) => {
   }
   </script>
 
-  <link rel="stylesheet" href="/css/style.css?v=5.3.5">
+  <link rel="stylesheet" href="/css/style.css?v=6.0.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;0,800;0,900;1,700;1,800;1,900&family=Barlow:wght@300;400;500;600;700&family=Montserrat:ital,wght@0,600;0,700;0,800;0,900;1,700;1,800;1,900&family=Orbitron:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
@@ -1858,7 +1830,7 @@ app.get('/jersey/:teamSlug/:jerseySlug', async (req, res) => {
 <body>
   <div id="app-root"></div>
   <script>window.__SSR_JERSEY__ = ${JSON.stringify({ id: jersey.id, slug: jersey.slug, teamSlug }).replace(/</g, '\\u003c')};</script>
-  <script src="/js/app.js?v=5.3.5"></script>
+  <script src="/js/app.js?v=6.0.0"></script>
 </body>
 </html>`;
 

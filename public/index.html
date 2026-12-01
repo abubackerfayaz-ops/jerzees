@@ -59,13 +59,13 @@
   }
   </script>
 
-  <link rel="stylesheet" href="/css/style.css?v=5.5.1">
+  <link rel="stylesheet" href="/css/style.css?v=6.0.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;0,800;0,900;1,700;1,800;1,900&family=Barlow:wght@300;400;500;600;700&family=Montserrat:ital,wght@0,600;0,700;0,800;0,900;1,700;1,800;1,900&family=Orbitron:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
   <script>
     if ('serviceWorker' in navigator) {
-      const SW_VER = '5.5.0';
+      const SW_VER = '6.0.0';
       if (localStorage.getItem('app_sw_version') !== SW_VER) {
         localStorage.setItem('app_sw_version', SW_VER);
         if ('caches' in window) {
@@ -116,25 +116,6 @@
       </nav>
 
       <div class="nav-icons">
-        <!-- Region / Country Selector -->
-        <div class="region-selector-container" title="Select Region & Currency">
-          <svg class="globe-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
-          <select id="header-region-select" class="header-region-select">
-            <option value="IN">India (₹ INR)</option>
-            <option value="DE">Germany (€ EUR)</option>
-            <option value="FR">France (€ EUR)</option>
-            <option value="ES">Spain (€ EUR)</option>
-            <option value="IT">Italy (€ EUR)</option>
-            <option value="GB">United Kingdom (£ GBP)</option>
-            <option value="US">United States ($ USD)</option>
-            <option value="CA">Canada (CA$ CAD)</option>
-            <option value="AU">Australia (A$ AUD)</option>
-            <option value="JP">Japan (¥ JPY)</option>
-            <option value="AE">UAE (AED)</option>
-            <option value="SA">Saudi Arabia (SAR)</option>
-          </select>
-        </div>
-
         <!-- Search -->
         <div class="nav-icon" id="nav-search" title="Search Collection">
           <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
@@ -274,28 +255,28 @@
           <div class="pricing-grid">
             <div class="pricing-item">
               <span class="pricing-badge">FAN FIT</span>
-              <div class="pricing-value" id="price-fan">€20.00</div>
+              <div class="pricing-value" id="price-fan">75 DHS <span class="pricing-was">150 DHS</span></div>
               <div class="pricing-label">Official Supporter Fit</div>
             </div>
             <div class="pricing-item">
               <span class="pricing-badge highlight">PLAYER FIT</span>
-              <div class="pricing-value" id="price-player">€16.65</div>
+              <div class="pricing-value" id="price-player">85 DHS <span class="pricing-was">170 DHS</span></div>
               <div class="pricing-label">Match Specification</div>
             </div>
             <div class="pricing-item">
               <span class="pricing-badge retro">RETRO ARCHIVE</span>
-              <div class="pricing-value" id="price-retro" style="color:var(--green)">₹1399</div>
+              <div class="pricing-value" id="price-retro" style="color:var(--green)">100 DHS <span class="pricing-was">200 DHS</span></div>
               <div class="pricing-label">Historic Vintage Classic</div>
             </div>
             <div class="pricing-item">
               <span class="pricing-badge gold">CUSTOM SCRIPT</span>
-              <div class="pricing-value" id="price-custom" style="color:var(--green)">+€5.00</div>
+              <div class="pricing-value" id="price-custom" style="color:var(--green)">+15 DHS</div>
               <div class="pricing-label">Name &amp; Number Press</div>
             </div>
             <div class="pricing-item">
               <span class="pricing-badge shipping">EXPRESS DISPATCH</span>
-              <div class="pricing-value" id="price-delivery">₹150</div>
-              <div class="pricing-label">Global Flat Rate</div>
+              <div class="pricing-value" id="price-delivery">20 DHS</div>
+              <div class="pricing-label">Flat Delivery Rate</div>
             </div>
           </div>
         </div>
@@ -316,10 +297,27 @@
           <button class="cat-filter-btn active" data-category="all">ALL</button>
           <button class="cat-filter-btn" data-category="new">NEW DROPS</button>
           <button class="cat-filter-btn" data-category="retro">RETRO</button>
-          <button class="cat-filter-btn" data-category="home">HOME</button>
-          <button class="cat-filter-btn" data-category="away">AWAY</button>
-          <button class="cat-filter-btn" data-category="third">THIRD</button>
-          <button class="cat-filter-btn" data-category="tracksuit">TRACKSUITS</button>
+          <button class="cat-filter-btn" data-category="clubs">CLUBS</button>
+          <button class="cat-filter-btn" data-category="national">NATIONAL TEAMS</button>
+        </div>
+        <!-- Sub-Category Filter Bar -->
+        <div class="subcategory-toolbar fade-up" id="subcategory-toolbar">
+          <div class="subcategory-filter-bar" id="subcategory-filter-bar">
+            <button class="subcat-filter-btn active" data-subcategory="all">ALL TYPES</button>
+            <button class="subcat-filter-btn" data-subcategory="home">HOME</button>
+            <button class="subcat-filter-btn" data-subcategory="away">AWAY</button>
+            <button class="subcat-filter-btn" data-subcategory="third">THIRD</button>
+            <button class="subcat-filter-btn" data-subcategory="training">TRAINING</button>
+            <button class="subcat-filter-btn" data-subcategory="long-sleeve">LONG SLEEVE</button>
+            <button class="subcat-filter-btn" data-subcategory="tracksuit">TRACKSUITS</button>
+            <button class="subcat-filter-btn" data-subcategory="special">SPECIAL</button>
+          </div>
+          <div class="subcategory-controls">
+            <select id="catalog-team-filter" class="catalog-team-select" aria-label="Filter by Club or Nation">
+              <option value="all">All Clubs &amp; Nations</option>
+            </select>
+            <span id="catalog-results-count" class="catalog-results-count"></span>
+          </div>
         </div>
         <div id="catalog-jerseys" class="jersey-grid"></div>
       </div>
@@ -330,6 +328,11 @@
       <div class="section">
         <div class="section-header fade-up">
           <div class="section-title">Historic Clubs <span class="fancy-italic">&amp; Nations</span></div>
+          <div class="category-filter-bar" id="teams-filter-bar">
+            <button class="cat-filter-btn active" data-team-group="all">ALL</button>
+            <button class="cat-filter-btn" data-team-group="clubs">CLUBS</button>
+            <button class="cat-filter-btn" data-team-group="national">NATIONAL TEAMS</button>
+          </div>
         </div>
         <div id="teams-list" class="teams-grid"></div>
       </div>
@@ -340,6 +343,7 @@
       <div style="padding-top: 40px;">
         <a href="#" class="back-link" data-page="teams">← Return to Clubs</a>
         <h2 id="team-name">Collection</h2>
+        <div class="subcategory-filter-bar" id="team-subcategory-bar" style="margin: 16px 0 24px;"></div>
         <div id="team-jerseys" class="jersey-grid"></div>
       </div>
     </div>
@@ -377,7 +381,7 @@
           <div class="admin-stats-grid">
             <div class="admin-stat-card">
               <div class="admin-stat-label">Today's Revenue</div>
-              <div class="admin-stat-value" id="stat-today-rev">$0</div>
+              <div class="admin-stat-value" id="stat-today-rev">0 DHS</div>
             </div>
             <div class="admin-stat-card">
               <div class="admin-stat-label">Today's Orders</div>
@@ -385,11 +389,11 @@
             </div>
             <div class="admin-stat-card">
               <div class="admin-stat-label">Month Revenue</div>
-              <div class="admin-stat-value" id="stat-month-rev">$0</div>
+              <div class="admin-stat-value" id="stat-month-rev">0 DHS</div>
             </div>
             <div class="admin-stat-card">
               <div class="admin-stat-label">Total Revenue</div>
-              <div class="admin-stat-value" id="stat-total-rev">$0</div>
+              <div class="admin-stat-value" id="stat-total-rev">0 DHS</div>
             </div>
             <div class="admin-stat-card">
               <div class="admin-stat-label">Total Orders</div>
@@ -535,6 +539,8 @@
               <div class="form-group">
                 <label>Country / Region *</label>
                 <select name="country" id="checkout-country" required class="form-control" style="width:100%;padding:12px;background:var(--bg-2);border:1px solid var(--border);color:var(--text);border-radius:var(--radius);">
+                  <option value="United Arab Emirates" selected>United Arab Emirates</option>
+                  <option value="Saudi Arabia">Saudi Arabia</option>
                   <option value="United Kingdom">United Kingdom</option>
                   <option value="Germany">Germany</option>
                   <option value="France">France</option>
@@ -545,8 +551,6 @@
                   <option value="Australia">Australia</option>
                   <option value="Japan">Japan</option>
                   <option value="India">India</option>
-                  <option value="United Arab Emirates">United Arab Emirates</option>
-                  <option value="Saudi Arabia">Saudi Arabia</option>
                 </select>
               </div>
               <div class="form-group">
@@ -618,11 +622,11 @@
         <div class="footer-col">
           <h5>Shop</h5>
           <ul>
-            <li><span>New Drops</span></li>
-            <li><span>Fan Fit</span></li>
-            <li><span>Player Fit</span></li>
-            <li><span>Retro Classics</span></li>
-            <li><span>All Clubs</span></li>
+            <li><a href="#" data-page="catalog" data-filter="new">New Drops</a></li>
+            <li><a href="#" data-page="catalog" data-filter="retro">Retro Classics</a></li>
+            <li><a href="#" data-page="catalog" data-filter="clubs">Club Kits</a></li>
+            <li><a href="#" data-page="catalog" data-filter="national">National Teams</a></li>
+            <li><a href="#" data-page="teams">All Clubs &amp; Nations</a></li>
           </ul>
         </div>
 
@@ -640,11 +644,11 @@
         <div class="footer-col">
           <h5>Details</h5>
           <ul>
-            <li><span>Fan Version — €20</span></li>
-            <li><span>Player Version — €25</span></li>
-            <li><span>Retro Version — €25</span></li>
-            <li><span>Custom Name Printing — +€5</span></li>
-            <li><span>Flat Worldwide Shipping — €5</span></li>
+            <li><span>Fan Version — 75 DHS (was 150 DHS)</span></li>
+            <li><span>Player Version — 85 DHS (was 170 DHS)</span></li>
+            <li><span>Retro Version — 100 DHS (was 200 DHS)</span></li>
+            <li><span>Custom Name Printing — +15 DHS</span></li>
+            <li><span>Delivery — 20 DHS</span></li>
           </ul>
         </div>
       </div>
@@ -653,8 +657,8 @@
         <p>&copy; 2025 JRZEES FOOTBALL KITS. Built for football heritage.</p>
         <div class="footer-specs">
           <span>Sizing: S – 2XL</span>
-          <span>Flat Shipping: €5</span>
-          <span>Name Print: +€5</span>
+          <span>Delivery: 20 DHS</span>
+          <span>Name Print: +15 DHS</span>
           <span>Verified Authentic</span>
         </div>
       </div>
@@ -732,11 +736,11 @@
 
   <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.2/dist/confetti.browser.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <script src="/js/app.js?v=5.5.0"></script>
+  <script src="/js/app.js?v=6.0.0"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js?v=5.3.6').then((reg) => {
+        navigator.serviceWorker.register('/sw.js?v=6.0.0').then((reg) => {
           reg.update();
         }).catch(()=>{});
 

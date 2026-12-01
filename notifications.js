@@ -64,8 +64,17 @@ function categoryLabel(item) {
   return 'National';
 }
 
-function itemFields(item, currencySymbol) {
-  const price = `${currencySymbol}${Number(item.unit_price || item.price || 0).toFixed(2)}`;
+function formatCurrency(amount, currencySymbol = 'DHS') {
+  const num = Number(amount || 0);
+  const formatted = Number.isInteger(num) ? String(num) : num.toFixed(2);
+  if (!currencySymbol || currencySymbol.toUpperCase().includes('DHS') || currencySymbol.toUpperCase().includes('AED')) {
+    return `${formatted} DHS`;
+  }
+  return `${currencySymbol}${formatted}`;
+}
+
+function itemFields(item, currencySymbol = 'DHS') {
+  const price = formatCurrency(item.unit_price || item.price || 0, currencySymbol);
   return {
     name: item.jersey_name || 'Jersey',
     version: versionLabel(item.version),
@@ -87,7 +96,7 @@ function formatNotificationMessage(orderData) {
     address,
     country,
     total,
-    currencySymbol = '€',
+    currencySymbol = 'DHS',
     paymentStatus = 'Paid',
     paymentMethod = 'Online',
     createdTime,
@@ -166,7 +175,7 @@ Status:
 ${paymentStatus || 'Paid'}
 
 Order Total:
-${currencySymbol}${typeof total === 'number' ? total.toFixed(2) : total}
+${formatCurrency(total, currencySymbol)}
 
 Order ID:
 ${orderId}
@@ -340,7 +349,7 @@ async function sendTelegram(orderData) {
           console.log(`[Notification] Downloading image for ${item.jersey_name}...`);
           const imgBuffer = await downloadImage(item.image_url);
           const mime = detectMime(imgBuffer);
-          const caption = shortPhotoCaption(item, orderData.currencySymbol || '€', i, imageItems.length);
+          const caption = shortPhotoCaption(item, orderData.currencySymbol || 'DHS', i, imageItems.length);
           const photoResult = await tgCall(() => tgUploadPhoto(chatId, imgBuffer, mime, caption));
           if (photoResult.ok) {
             console.log(`[Notification] Telegram image sent to ${chatId} for ${item.jersey_name}`);
@@ -440,10 +449,10 @@ function customerOrderEmailHtml(orderData) {
     customerName,
     items = [],
     subtotal,
-    deliveryFee = 5,
+    deliveryFee = 20,
     namePrintingFee = 0,
     total,
-    currencySymbol = '€',
+    currencySymbol = 'DHS',
     paymentMethod = 'Online',
     paymentStatus = 'Paid',
     address,
@@ -534,20 +543,20 @@ function customerOrderEmailHtml(orderData) {
         <table style="width:100%;border-collapse:collapse;">
           <tr>
             <td style="color:#9ca3af;font-size:13px;padding:6px 0;">Subtotal</td>
-            <td style="text-align:right;color:#ffffff;font-size:13px;padding:6px 0;font-family:'Courier New',monospace;">${currencySymbol}${Number(subtotalVal > 0 ? subtotalVal : 0).toFixed(2)}</td>
+            <td style="text-align:right;color:#ffffff;font-size:13px;padding:6px 0;font-family:'Courier New',monospace;">${formatCurrency(subtotalVal > 0 ? subtotalVal : 0, currencySymbol)}</td>
           </tr>
           <tr>
             <td style="color:#9ca3af;font-size:13px;padding:6px 0;">Delivery / Shipping Fee</td>
-            <td style="text-align:right;color:#ffffff;font-size:13px;padding:6px 0;font-family:'Courier New',monospace;">${currencySymbol}${Number(deliveryFee).toFixed(2)}</td>
+            <td style="text-align:right;color:#ffffff;font-size:13px;padding:6px 0;font-family:'Courier New',monospace;">${formatCurrency(deliveryFee, currencySymbol)}</td>
           </tr>
           ${Number(namePrintingFee) > 0 ? `
           <tr>
             <td style="color:#9ca3af;font-size:13px;padding:6px 0;">Custom Player Name Printing</td>
-            <td style="text-align:right;color:#ffffff;font-size:13px;padding:6px 0;font-family:'Courier New',monospace;">${currencySymbol}${Number(namePrintingFee).toFixed(2)}</td>
+            <td style="text-align:right;color:#ffffff;font-size:13px;padding:6px 0;font-family:'Courier New',monospace;">${formatCurrency(namePrintingFee, currencySymbol)}</td>
           </tr>` : ''}
           <tr style="border-top:1px solid #282828;">
             <td style="color:#ffffff;font-size:18px;font-weight:bold;padding:14px 0 4px;">Grand Total Paid</td>
-            <td style="text-align:right;color:#b3f000;font-size:20px;font-weight:900;padding:14px 0 4px;font-family:'Courier New',monospace;">${currencySymbol}${typeof total === 'number' ? total.toFixed(2) : total}</td>
+            <td style="text-align:right;color:#b3f000;font-size:20px;font-weight:900;padding:14px 0 4px;font-family:'Courier New',monospace;">${formatCurrency(total, currencySymbol)}</td>
           </tr>
         </table>
       </div>

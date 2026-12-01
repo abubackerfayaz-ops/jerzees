@@ -1,73 +1,155 @@
 // JRZEES Football Kits - Premium Client Application
 document.addEventListener('DOMContentLoaded', () => {
   // Application State
+  const PRICING = {
+    fan: 75,
+    wasFan: 150,
+    player: 85,
+    wasPlayer: 170,
+    retro: 100,
+    wasRetro: 200,
+    namePrinting: 15,
+    delivery: 20
+  };
+
+  // Clear stale cached jersey prices from older versions
+  try {
+    const cacheVer = '6.0.0';
+    if (localStorage.getItem('jrzees_price_ver') !== cacheVer) {
+      Object.keys(localStorage).forEach(k => {
+        if (k.startsWith('jrzees_cache_')) localStorage.removeItem(k);
+      });
+      localStorage.setItem('jrzees_price_ver', cacheVer);
+    }
+  } catch (_) {}
+
+  const rawCart = JSON.parse(localStorage.getItem('cart')) || [];
+  const normalizedCart = rawCart.map(item => ({
+    ...item,
+    price: PRICING[item.version] || PRICING.fan
+  }));
+  if (rawCart.length) {
+    try { localStorage.setItem('cart', JSON.stringify(normalizedCart)); } catch (_) {}
+  }
+
   const state = {
     currentPage: 'home',
     teamId: null,
     jerseyId: null,
-    cart: JSON.parse(localStorage.getItem('cart')) || [],
+    cart: normalizedCart,
     teams: [],
     jerseys: [],
+    allJerseys: null,
     historyStack: ['home'],
     token: localStorage.getItem('auth_token') || null,
     user: null,
     userOrders: [],
-    currency: localStorage.getItem('selected_currency') || 'EUR',
-    country: localStorage.getItem('selected_country') || 'Germany',
+    country: localStorage.getItem('selected_country') || 'United Arab Emirates',
     sessionId: localStorage.getItem('session_id') || (function() { const id = crypto.randomUUID(); localStorage.setItem('session_id', id); return id; })(),
-    exchangeRates: { EUR: 1.0, USD: 1.08, GBP: 0.85, CAD: 1.48, AUD: 1.65, JPY: 165.0, INR: 90.0, AED: 3.97, SAR: 4.05, CHF: 0.96, BRL: 6.0, MXN: 20.0 },
-    currencySymbols: { EUR: '€', USD: '$', GBP: '£', CAD: 'CA$', AUD: 'A$', JPY: '¥', INR: '₹', AED: 'AED ', SAR: 'SAR ', CHF: 'CHF ', BRL: 'R$', MXN: 'MEX$' },
     activeCategory: 'all',
+    activeSubcategory: 'all',
+    activeTeamFilter: 'all',
+    activeTeamsGroup: 'all',
+    activeTeamSubcategory: 'all',
     pendingCheckout: false
   };
 
-  const COUNTRY_MAP = {
-    'DE': { name: 'Germany', currency: 'EUR' },
-    'FR': { name: 'France', currency: 'EUR' },
-    'ES': { name: 'Spain', currency: 'EUR' },
-    'IT': { name: 'Italy', currency: 'EUR' },
-    'GB': { name: 'United Kingdom', currency: 'GBP' },
-    'US': { name: 'United States', currency: 'USD' },
-    'CA': { name: 'Canada', currency: 'CAD' },
-    'AU': { name: 'Australia', currency: 'AUD' },
-    'JP': { name: 'Japan', currency: 'JPY' },
-    'IN': { name: 'India', currency: 'INR' },
-    'AE': { name: 'United Arab Emirates', currency: 'AED' },
-    'SA': { name: 'Saudi Arabia', currency: 'SAR' }
-  };
+  function formatPrice(amountInDhs) {
+    const num = Number(amountInDhs || 0);
+    const formatted = Math.abs(num % 1) < 0.005 ? String(Math.round(num)) : num.toFixed(2);
+    return `${formatted} DHS`;
+  }
 
-  function formatPrice(amountInEUR) {
-    const rate = state.exchangeRates[state.currency] || 1.0;
-    const symbol = state.currencySymbols[state.currency] || '€';
-    const converted = (amountInEUR || 0) * rate;
-    if (state.currency === 'JPY') {
-      return `${symbol}${Math.round(converted)}`;
+  function isRetroJersey(j) {
+    if (!j) return false;
+    if (j.type && j.type.toLowerCase() === 'retro') return true;
+    if (j.name && j.name.toLowerCase().includes('retro')) return true;
+    if (j.description && j.description.toLowerCase().includes('retro')) return true;
+    if (j.season) {
+      const match4 = String(j.season).match(/(\d{4})/);
+      if (match4 && parseInt(match4[1], 10) < 2023) return true;
+      const match2 = String(j.season).match(/^(\d{2})[-/]/);
+      if (match2) {
+        const y = parseInt(match2[1], 10);
+        if (y > 28 || y < 23) return true;
+      }
     }
-    return `${symbol}${converted.toFixed(2)}`;
+    return false;
   }
 
-  // Returns a deterministic fake "original" price in EUR for a jersey (80 / 100 / 120)
-  function getOriginalPrice(jersey) {
-    const originalPrices = [80, 100, 120];
-    const idNum = parseInt(String(jersey.id).replace(/\D/g, '') || '0', 10);
-    return originalPrices[idNum % originalPrices.length];
+  function getJerseyTeamCountry(j) {
+    if (j && j.team_country) return j.team_country;
+    if (j && state.teams && state.teams.length) {
+      const found = state.teams.find(t => String(t.id) === String(j.team_id) || t.slug === j.team_slug);
+      if (found) return found.country || '';
+    }
+    return '';
   }
 
-  // Renders the price block with slashed original price
-  function renderPriceBlock(jersey, saleMin, saleMax) {
-    const origEUR = getOriginalPrice(jersey);
+  function isNationalTeam(entity) {
+    if (!entity) return false;
+    const name = (entity.team_name || entity.name || '').toLowerCase().trim();
+    const country = (entity.team_country !== undefined ? entity.team_country : (entity.country || getJerseyTeamCountry(entity))).toLowerCase().trim();
+    return Boolean(name && country && name === country);
+  }
+
+  function isClubTeam(entity) {
+    if (!entity) return false;
+    const name = (entity.team_name || entity.name || '').toLowerCase().trim();
+    const country = (entity.team_country !== undefined ? entity.team_country : (entity.country || getJerseyTeamCountry(entity))).toLowerCase().trim();
+    if (!country || country === 'international') return false;
+    return name !== country;
+  }
+
+  function matchesPrimaryCategory(j, category) {
+    const cat = (category || 'all').toLowerCase().trim();
+    if (!cat || cat === 'all') return true;
+    if (cat === 'retro') return isRetroJersey(j);
+    if (cat === 'new' || cat === 'new drops' || cat === 'new-drops' || cat === 'new_drops') {
+      if (isRetroJersey(j)) return false;
+      const typeMatch = (j.type || '').toLowerCase() === 'new';
+      const nameMatch = /new/i.test(j.name || '');
+      const seasonMatch = /(2024|2025|2026|2027|24\/|25\/|26\/|27\/)/.test(j.season || '');
+      return typeMatch || nameMatch || seasonMatch;
+    }
+    if (cat === 'clubs' || cat === 'club') return isClubTeam(j);
+    if (cat === 'national' || cat === 'nations' || cat === 'national-teams') return isNationalTeam(j);
+    return matchesSubcategory(j, cat);
+  }
+
+  function matchesSubcategory(j, subcat) {
+    const sub = (subcat || 'all').toLowerCase().trim();
+    if (!sub || sub === 'all') return true;
+    if (sub === 'long-sleeve' || sub === 'long_sleeve') {
+      return /long[\s-]*sleeve/i.test(j.name || '') || /long[\s-]*sleeve/i.test(j.description || '');
+    }
+    if (sub === 'training') {
+      return (j.type || '').toLowerCase() === 'training' || /training/i.test(j.name || '') || /training/i.test(j.description || '');
+    }
+    if (sub === 'tracksuit') {
+      return (j.type || '').toLowerCase() === 'tracksuit' || /tracksuit/i.test(j.name || '') || /tracksuit/i.test(j.description || '');
+    }
+    if (sub === 'retro') return isRetroJersey(j);
+    return (j.type || '').toLowerCase() === sub;
+  }
+
+  // Renders the price block with slashed original price in Dirhams
+  function renderPriceBlock(jersey) {
+    const retro = isRetroJersey(jersey);
+    const salePrice = retro ? PRICING.retro : PRICING.fan;
+    const origPrice = retro ? PRICING.wasRetro : PRICING.wasFan;
     return `
       <div class="card-price-group">
-        <span class="price">${formatPrice(saleMin)}</span>
-        <span class="price-original">${formatPrice(origEUR)}</span>
+        <span class="price">${formatPrice(salePrice)}</span>
+        <span class="price-original">${formatPrice(origPrice)}</span>
       </div>
     `;
   }
 
-  // Pricing constants matching backend config
+  // Pricing constants matching backend config (Dirhams only)
   const FEES = {
-    delivery: 5,
-    namePrinting: 5
+    delivery: PRICING.delivery,
+    namePrinting: PRICING.namePrinting
   };
 
   // Auth helpers
@@ -78,8 +160,9 @@ document.addEventListener('DOMContentLoaded', () => {
     };
   }
 
-  const API_BASE = 'https://jerzees-7awn.onrender.com';
-  const IMG_PROXY = 'https://img.jrzees.com';
+  const isLocalHost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+  const API_BASE = isLocalHost ? '' : 'https://jerzees-7awn.onrender.com';
+  const IMG_PROXY = isLocalHost ? '/api/img-proxy' : 'https://img.jrzees.com';
 
   async function apiPost(url, data, useAuth = true) {
     const method = typeof useAuth === 'string' ? useAuth : 'POST';
@@ -346,7 +429,7 @@ document.addEventListener('DOMContentLoaded', () => {
   function proxyImg(url) {
     if (!url) return '';
     if (url.startsWith('/') || url.startsWith('data:')) return url;
-    return IMG_PROXY + '/?url=' + encodeURIComponent(url);
+    return (isLocalHost ? '/api/img-proxy?url=' : IMG_PROXY + '/?url=') + encodeURIComponent(url);
   }
 
   // Generate Image Wrapper — pre-renders both img + SVG fallback.
@@ -390,7 +473,7 @@ document.addEventListener('DOMContentLoaded', () => {
           <span class="card-badge-category">${categoryTag}</span>
           <h4 class="card-title">${jersey.name}</h4>
           <div class="card-footer">
-            ${renderPriceBlock(jersey, jersey.version_fan || 20, jersey.version_player || 25)}
+            ${renderPriceBlock(jersey)}
             <button class="card-action-btn" aria-label="View Details">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 002 2h14a2 2 0 002-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 01-8 0"/></svg>
             </button>
@@ -414,10 +497,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function navigateTo(page, params = {}) {
     state.currentPage = page;
-    
+
     // Manage active state in headers
     document.querySelectorAll('nav a').forEach(a => {
-      if (a.getAttribute('data-page') === page && (!params.filter || a.getAttribute('data-filter') === params.filter)) {
+      const linkPage = a.getAttribute('data-page');
+      const linkFilter = a.getAttribute('data-filter');
+      if (linkPage === page && (!params.filter || !linkFilter || linkFilter === params.filter)) {
         a.classList.add('active');
       } else {
         a.classList.remove('active');
@@ -441,7 +526,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if (page === 'home') {
       loadFeaturedJerseys();
     } else if (page === 'catalog') {
-      loadCatalogJerseys(params.filter || 'all', params.search);
+      const nextCat = params.filter !== undefined ? (params.filter || 'all') : (state.activeCategory || 'all');
+      const nextSub = params.subcategory !== undefined ? (params.subcategory || 'all') : 'all';
+      const nextTeam = params.teamFilter !== undefined ? (params.teamFilter || 'all') : 'all';
+      loadCatalogJerseys(nextCat, params.search, nextSub, nextTeam);
     } else if (page === 'teams') {
       loadTeams();
     } else if (page === 'team') {
@@ -452,7 +540,7 @@ document.addEventListener('DOMContentLoaded', () => {
       loadJerseyDetail(params.jerseyId);
     } else if (page === 'cart') {
       renderCart();
-    } else     if (page === 'checkout') {
+    } else if (page === 'checkout') {
       renderCheckoutSummary();
     } else if (page === 'profile') {
       renderProfilePage();
@@ -463,90 +551,239 @@ document.addEventListener('DOMContentLoaded', () => {
     updateCartCount();
   }
 
-  // Load Catalog Jerseys with Category Filters
-  async function loadCatalogJerseys(filter, searchTerm) {
-    const container = document.getElementById('catalog-jerseys');
-    const titleEl = document.getElementById('catalog-title');
-    const filterBar = document.getElementById('category-filter-bar');
-    if (!container) return;
+  const SUBCATEGORY_DEFS = [
+    { key: 'all', label: 'ALL TYPES' },
+    { key: 'home', label: 'HOME' },
+    { key: 'away', label: 'AWAY' },
+    { key: 'third', label: 'THIRD' },
+    { key: 'training', label: 'TRAINING' },
+    { key: 'long-sleeve', label: 'LONG SLEEVE' },
+    { key: 'tracksuit', label: 'TRACKSUITS' },
+    { key: 'special', label: 'SPECIAL' }
+  ];
 
-    const cacheKey = searchTerm ? 'search_' + searchTerm : 'catalog_' + (filter || 'all');
-    const cached = getCachedJerseys(cacheKey);
-
-    if (cached && cached.length) {
-      renderJerseyGrid(container, cached);
-    } else {
-      container.innerHTML = '<div class="cart-empty"><p>Loading kits...</p></div>';
+  async function ensureCatalogData() {
+    if (!state.teams.length) {
+      const teamsRes = await apiFetch('/api/teams');
+      if (Array.isArray(teamsRes)) state.teams = teamsRes;
     }
-
-    if (searchTerm) {
-      if (filterBar) filterBar.style.display = 'none';
-      if (titleEl) titleEl.innerHTML = `Search: <span>${searchTerm}</span>`;
-      state.searchTerm = searchTerm;
-      var endpoint = `/api/jerseys?search=${encodeURIComponent(searchTerm)}`;
-    } else {
-      if (filterBar) filterBar.style.display = '';
-      const category = filter || state.activeCategory || 'all';
-      state.activeCategory = category;
-
-      if (category === 'all') {
-        if (titleEl) titleEl.innerHTML = 'Archive <span class="fancy-italic">Collection</span>';
-      } else if (category === 'retro') {
-        if (titleEl) titleEl.innerHTML = 'Historic <span class="fancy-italic">Retro Archive</span>';
-      } else if (category === 'new' || category === 'new-drops' || category === 'new_drops') {
-        if (titleEl) titleEl.innerHTML = 'Season 25/26 <span class="fancy-italic">New Drops</span>';
-      } else if (category === 'training') {
-        if (titleEl) titleEl.innerHTML = 'Performance <span class="fancy-italic">Training Kits</span>';
-      } else if (category === 'tracksuit') {
-        if (titleEl) titleEl.innerHTML = 'Heritage <span class="fancy-italic">Tracksuits</span>';
+    if (!Array.isArray(state.allJerseys) || !state.allJerseys.length) {
+      const cachedAll = getCachedJerseys('catalog_full_v6');
+      if (Array.isArray(cachedAll) && cachedAll.length) {
+        state.allJerseys = cachedAll;
+        apiFetch('/api/jerseys?category=all').then(fresh => {
+          if (Array.isArray(fresh) && fresh.length) {
+            state.allJerseys = fresh;
+            cacheJerseys('catalog_full_v6', fresh);
+            if (state.currentPage === 'catalog' && !state.searchTerm) {
+              renderCatalogState();
+            }
+          }
+        });
       } else {
-        const catCapitalized = category.charAt(0).toUpperCase() + category.slice(1);
-        if (titleEl) titleEl.innerHTML = `${catCapitalized} <span class="fancy-italic">Editions</span>`;
+        const fresh = await apiFetch('/api/jerseys?category=all');
+        if (Array.isArray(fresh)) {
+          state.allJerseys = fresh;
+          if (fresh.length) cacheJerseys('catalog_full_v6', fresh);
+        } else if (fresh && fresh.error) {
+          return { error: fresh.error };
+        }
       }
-
-      document.querySelectorAll('#category-filter-bar .cat-filter-btn').forEach(b => {
-        const btnCat = b.getAttribute('data-category');
-        b.classList.toggle('active',
-          btnCat === category ||
-          (category === 'new' && btnCat === 'all') ||
-          (category === 'new-drops' && btnCat === 'all')
-        );
-      });
-
-      var endpoint = `/api/jerseys?category=${encodeURIComponent(category)}`;
     }
+    return { jerseys: state.allJerseys || [] };
+  }
 
-    let jerseys = await apiFetch(endpoint);
-    if (jerseys && jerseys.error) {
-      if (!cached) container.innerHTML = '<div class="cart-empty"><p>Couldn\'t load jerseys right now. Please check your connection and try again.</p></div>';
+  function updateCatalogTitle(category, searchTerm) {
+    const titleEl = document.getElementById('catalog-title');
+    if (!titleEl) return;
+    if (searchTerm) {
+      titleEl.innerHTML = `Search: <span>${searchTerm}</span>`;
       return;
     }
-    if (!Array.isArray(jerseys)) jerseys = [];
-
-    if (!jerseys.length && searchTerm) {
-      if (!cached) container.innerHTML = `<div class="cart-empty"><p>No results found for "<strong>${searchTerm}</strong>". Try a different search.</p></div>`;
-      return;
-    }
-
-    if (!jerseys.length) {
-      jerseys = await apiFetch('/api/jerseys');
-      if (!Array.isArray(jerseys)) jerseys = [];
-      if (titleEl) titleEl.innerHTML = 'COLLECTION';
-      state.activeCategory = 'all';
-      document.querySelectorAll('#category-filter-bar .cat-filter-btn').forEach(b => {
-        b.classList.toggle('active', b.getAttribute('data-category') === 'all');
-      });
-    }
-
-    if (jerseys.length) {
-      cacheJerseys(cacheKey, jerseys);
-      renderJerseyGrid(container, jerseys);
-    } else if (!cached) {
-      container.innerHTML = '<div class="cart-empty"><p>No kits found.</p></div>';
+    if (category === 'all') {
+      titleEl.innerHTML = 'Archive <span class="fancy-italic">Collection</span>';
+    } else if (category === 'retro') {
+      titleEl.innerHTML = 'Historic <span class="fancy-italic">Retro Archive</span>';
+    } else if (category === 'new' || category === 'new-drops' || category === 'new_drops') {
+      titleEl.innerHTML = 'Season 26/27 <span class="fancy-italic">New Drops</span>';
+    } else if (category === 'clubs') {
+      titleEl.innerHTML = 'Club <span class="fancy-italic">Collections</span>';
+    } else if (category === 'national') {
+      titleEl.innerHTML = 'National <span class="fancy-italic">Team Kits</span>';
+    } else {
+      const catCapitalized = category.charAt(0).toUpperCase() + category.slice(1);
+      titleEl.innerHTML = `${catCapitalized} <span class="fancy-italic">Editions</span>`;
     }
   }
 
-  // Load Featured Jerseys on Homepage
+  function renderCatalogState() {
+    const container = document.getElementById('catalog-jerseys');
+    const filterBar = document.getElementById('category-filter-bar');
+    const subToolbar = document.getElementById('subcategory-toolbar');
+    const subBar = document.getElementById('subcategory-filter-bar');
+    const teamSelect = document.getElementById('catalog-team-filter');
+    const countEl = document.getElementById('catalog-results-count');
+    if (!container) return;
+
+    const allJerseys = Array.isArray(state.allJerseys) ? state.allJerseys : [];
+    const category = state.activeCategory || 'all';
+    const teamFilter = state.activeTeamFilter || 'all';
+
+    if (filterBar) filterBar.style.display = '';
+    if (subToolbar) subToolbar.style.display = '';
+
+    // Highlight active primary category button
+    document.querySelectorAll('#category-filter-bar .cat-filter-btn').forEach(b => {
+      const btnCat = b.getAttribute('data-category');
+      b.classList.toggle('active', btnCat === category || (category === 'new-drops' && btnCat === 'new'));
+    });
+
+    // Pool matching primary category
+    const primaryMatches = allJerseys.filter(j => matchesPrimaryCategory(j, category));
+
+    // Populate team dropdown for active primary category
+    if (teamSelect) {
+      const teamCounts = new Map();
+      primaryMatches.forEach(j => {
+        const tid = String(j.team_id);
+        if (!teamCounts.has(tid)) {
+          teamCounts.set(tid, { id: tid, name: j.team_name || 'Team', count: 0 });
+        }
+        teamCounts.get(tid).count += 1;
+      });
+      const teamOptions = [...teamCounts.values()].sort((a, b) => a.name.localeCompare(b.name));
+      if (teamFilter !== 'all' && !teamCounts.has(String(teamFilter))) {
+        state.activeTeamFilter = 'all';
+      }
+      teamSelect.innerHTML = '<option value="all">All Clubs &amp; Nations (' + primaryMatches.length + ')</option>' +
+        teamOptions.map(t => `<option value="${t.id}">${t.name} (${t.count})</option>`).join('');
+      teamSelect.value = state.activeTeamFilter;
+    }
+
+    // Pool matching primary category + selected team
+    const activeTeam = state.activeTeamFilter || 'all';
+    const teamScoped = activeTeam === 'all'
+      ? primaryMatches
+      : primaryMatches.filter(j => String(j.team_id) === String(activeTeam));
+
+    // Compute counts for each subcategory inside the active primary + team pool
+    const subCounts = { all: teamScoped.length };
+    SUBCATEGORY_DEFS.forEach(def => {
+      if (def.key !== 'all') {
+        subCounts[def.key] = teamScoped.filter(j => matchesSubcategory(j, def.key)).length;
+      }
+    });
+
+    // Auto-reset subcategory if current one has 0 matches in the new scope
+    if (state.activeSubcategory !== 'all' && !(subCounts[state.activeSubcategory] > 0)) {
+      state.activeSubcategory = 'all';
+    }
+
+    // Render subcategory buttons (show only subcategories that have items in this scope)
+    if (subBar) {
+      const visibleSubs = SUBCATEGORY_DEFS.filter(def => def.key === 'all' || subCounts[def.key] > 0);
+      subBar.innerHTML = visibleSubs.map(def => {
+        const isActive = state.activeSubcategory === def.key;
+        const cnt = subCounts[def.key] || 0;
+        return `<button class="subcat-filter-btn ${isActive ? 'active' : ''}" data-subcategory="${def.key}">${def.label} <span class="subcat-count">(${cnt})</span></button>`;
+      }).join('');
+
+      subBar.querySelectorAll('.subcat-filter-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.activeSubcategory = btn.getAttribute('data-subcategory') || 'all';
+          renderCatalogState();
+        });
+      });
+    }
+
+    const filtered = teamScoped.filter(j => matchesSubcategory(j, state.activeSubcategory));
+
+    if (countEl) {
+      countEl.textContent = `${filtered.length} ${filtered.length === 1 ? 'KIT' : 'KITS'}`;
+    }
+
+    updateCatalogTitle(category, null);
+
+    if (filtered.length) {
+      renderJerseyGrid(container, filtered);
+    } else {
+      container.innerHTML = `
+        <div class="cart-empty">
+          <p>No kits match these filters.</p>
+          <button class="btn btn-outline-gold" id="reset-catalog-filters" style="margin-top:14px;">Reset Filters</button>
+        </div>`;
+      document.getElementById('reset-catalog-filters')?.addEventListener('click', () => {
+        state.activeCategory = 'all';
+        state.activeSubcategory = 'all';
+        state.activeTeamFilter = 'all';
+        renderCatalogState();
+      });
+    }
+  }
+
+  // Load Catalog Jerseys with Category & Sub-Category Filters
+  async function loadCatalogJerseys(filter, searchTerm, subcategory, teamFilter) {
+    const container = document.getElementById('catalog-jerseys');
+    const filterBar = document.getElementById('category-filter-bar');
+    const subToolbar = document.getElementById('subcategory-toolbar');
+    if (!container) return;
+
+    if (searchTerm) {
+      state.searchTerm = searchTerm;
+      if (filterBar) filterBar.style.display = 'none';
+      if (subToolbar) subToolbar.style.display = 'none';
+      updateCatalogTitle('all', searchTerm);
+
+      const cacheKey = 'search_' + searchTerm;
+      const cached = getCachedJerseys(cacheKey);
+      if (cached && cached.length) {
+        renderJerseyGrid(container, cached);
+      } else {
+        container.innerHTML = '<div class="cart-empty"><p>Searching kits...</p></div>';
+      }
+
+      let jerseys = await apiFetch(`/api/jerseys?search=${encodeURIComponent(searchTerm)}`);
+      if (jerseys && jerseys.error) {
+        if (!cached) container.innerHTML = '<div class="cart-empty"><p>Couldn\'t load jerseys right now. Please check your connection and try again.</p></div>';
+        return;
+      }
+      if (!Array.isArray(jerseys)) jerseys = [];
+      if (!jerseys.length) {
+        container.innerHTML = `<div class="cart-empty"><p>No results found for "<strong>${searchTerm}</strong>". Try a different search.</p></div>`;
+        return;
+      }
+      cacheJerseys(cacheKey, jerseys);
+      renderJerseyGrid(container, jerseys);
+      return;
+    }
+
+    state.searchTerm = null;
+
+    // Normalize legacy primary filter values (e.g., home/away/third/training) into category + subcategory
+    const rawCat = (filter || state.activeCategory || 'all').toLowerCase().trim();
+    const legacySubs = ['home', 'away', 'third', 'training', 'tracksuit', 'special', 'long-sleeve'];
+    if (legacySubs.includes(rawCat)) {
+      state.activeCategory = 'all';
+      state.activeSubcategory = rawCat;
+    } else {
+      state.activeCategory = rawCat === 'new-drops' || rawCat === 'new_drops' ? 'new' : rawCat;
+      if (subcategory !== undefined) state.activeSubcategory = subcategory || 'all';
+    }
+    if (teamFilter !== undefined) state.activeTeamFilter = teamFilter || 'all';
+
+    if (!state.allJerseys || !state.allJerseys.length) {
+      container.innerHTML = '<div class="cart-empty"><p>Loading kits...</p></div>';
+    }
+
+    const res = await ensureCatalogData();
+    if (res.error && (!state.allJerseys || !state.allJerseys.length)) {
+      container.innerHTML = '<div class="cart-empty"><p>Couldn\'t load jerseys right now. Please check your connection and try again.</p></div>';
+      return;
+    }
+
+    renderCatalogState();
+  }
+
   // ─── Jersey Cache (instant load from localStorage) ──────────────────────────
   function cacheJerseys(key, data) {
     try { localStorage.setItem('jrzees_cache_' + key, JSON.stringify(data)); } catch(e) {}
@@ -567,19 +804,17 @@ document.addEventListener('DOMContentLoaded', () => {
     const container = document.getElementById('featured-jerseys');
     if (!container) return;
 
-    const cacheKey = 'featured_' + category;
+    const cacheKey = 'featured_v6_' + category;
     const cached = getCachedJerseys(cacheKey);
 
-    // Show cached instantly — no "Loading" spinner
     if (cached && cached.length) {
       renderJerseyGrid(container, cached);
     } else {
       container.innerHTML = '<div class="cart-empty"><p>Loading exclusive products...</p></div>';
     }
 
-    // Fetch fresh in background
     let url = '/api/jerseys?featured=1';
-    if (category === 'new') url = '/api/jerseys?sort=new&limit=8';
+    if (category === 'new') url = '/api/jerseys?category=new&sort=new&limit=8';
     else if (category === 'retro') url = '/api/jerseys?category=retro&limit=8';
 
     const data = await apiFetch(url);
@@ -587,7 +822,12 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!cached) container.innerHTML = '<div class="cart-empty"><p>Couldn\'t load products right now. Please try again.</p></div>';
       return;
     }
-    const jerseys = Array.isArray(data) ? data : [];
+    let jerseys = Array.isArray(data) ? data : [];
+    if (category === 'new') {
+      jerseys = jerseys.filter(j => matchesPrimaryCategory(j, 'new')).slice(0, 8);
+    } else if (category === 'retro') {
+      jerseys = jerseys.filter(j => isRetroJersey(j)).slice(0, 8);
+    }
     if (!jerseys.length && !cached) {
       container.innerHTML = '<div class="cart-empty"><p>No products found.</p></div>';
       return;
@@ -598,29 +838,32 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // Load All Teams List
-  async function loadTeams() {
+  function renderTeamsList() {
     const container = document.getElementById('teams-list');
-    container.innerHTML = '<div class="cart-empty"><p>Loading teams...</p></div>';
+    if (!container) return;
+    const group = state.activeTeamsGroup || 'all';
+    document.querySelectorAll('#teams-filter-bar .cat-filter-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.getAttribute('data-team-group') === group);
+    });
 
-    const data = await apiFetch('/api/teams');
-    if (data && data.error) {
-      container.innerHTML = '<div class="cart-empty"><p>Couldn\'t load clubs right now.</p></div>';
+    const filteredTeams = (state.teams || []).filter(team => {
+      if (group === 'clubs') return isClubTeam(team);
+      if (group === 'national') return isNationalTeam(team);
+      return true;
+    });
+
+    if (!filteredTeams.length) {
+      container.innerHTML = '<div class="cart-empty"><p>No teams found in this category.</p></div>';
       return;
     }
-    const teams = Array.isArray(data) ? data : [];
-    if (!teams.length) {
-      container.innerHTML = '<div class="cart-empty"><p>No clubs found.</p></div>';
-      return;
-    }
 
-    container.innerHTML = teams.map(team => `
+    container.innerHTML = filteredTeams.map(team => `
       <div class="team-card" data-id="${team.id}">
         <div class="team-crest-wrapper">
           <div class="team-crest-img">${team.name.substring(0, 3).toUpperCase()}</div>
         </div>
         <h3>${team.name}</h3>
-        <p>${team.country || 'Elite Football'}</p>
+        <p>${team.country || 'Elite Football'}${team.jersey_count ? ' • ' + team.jersey_count + ' Kits' : ''}</p>
       </div>
     `).join('');
 
@@ -632,36 +875,79 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Load Jerseys Filtered by Team
+  // Load All Teams List
+  async function loadTeams() {
+    const container = document.getElementById('teams-list');
+    if (!container) return;
+    if (!state.teams.length) {
+      container.innerHTML = '<div class="cart-empty"><p>Loading teams...</p></div>';
+    }
+
+    const data = await apiFetch('/api/teams');
+    if (data && data.error) {
+      if (!state.teams.length) container.innerHTML = '<div class="cart-empty"><p>Couldn\'t load clubs right now.</p></div>';
+      return;
+    }
+    state.teams = Array.isArray(data) ? data : [];
+    renderTeamsList();
+  }
+
+  // Load Jerseys Filtered by Team (with functional sub-category pills)
   async function loadTeamJerseys(teamId) {
     const container = document.getElementById('team-jerseys');
     const headerTitle = document.getElementById('team-name');
+    const subBar = document.getElementById('team-subcategory-bar');
     if (!container) return;
     container.innerHTML = '<div class="cart-empty"><p>Loading team collection...</p></div>';
+    if (subBar) subBar.innerHTML = '';
 
     const data = await apiFetch(`/api/jerseys?team_id=${teamId}`);
     if (data && data.error) {
       container.innerHTML = '<div class="cart-empty"><p>Couldn\'t load team jerseys right now.</p></div>';
       return;
     }
-    const jerseys = Array.isArray(data) ? data : [];
-    
-    if (!jerseys.length) {
+    const teamJerseys = Array.isArray(data) ? data : [];
+
+    if (!teamJerseys.length) {
       headerTitle.textContent = 'Collection';
       container.innerHTML = '<div class="cart-empty"><p>No jerseys available for this team yet.</p></div>';
       return;
     }
 
-    headerTitle.innerHTML = `${jerseys[0].team_name} <span class="fancy-italic">Collection</span>`;
+    headerTitle.innerHTML = `${teamJerseys[0].team_name} <span class="fancy-italic">Collection</span>`;
+    state.activeTeamSubcategory = 'all';
 
-    container.innerHTML = jerseys.map(jersey => renderJerseyCardHtml(jersey)).join('');
+    const teamSubDefs = [
+      { key: 'all', label: 'ALL KITS' },
+      { key: 'home', label: 'HOME' },
+      { key: 'away', label: 'AWAY' },
+      { key: 'third', label: 'THIRD' },
+      { key: 'retro', label: 'RETRO' },
+      { key: 'training', label: 'TRAINING' },
+      { key: 'long-sleeve', label: 'LONG SLEEVE' },
+      { key: 'tracksuit', label: 'TRACKSUITS' }
+    ];
 
-    container.querySelectorAll('.jersey-card').forEach(card => {
-      card.addEventListener('click', () => {
-        const id = card.getAttribute('data-id');
-        navigateTo('detail', { jerseyId: id });
-      });
-    });
+    function renderTeamFiltered() {
+      const sub = state.activeTeamSubcategory || 'all';
+      if (subBar) {
+        const available = teamSubDefs.filter(d => d.key === 'all' || teamJerseys.some(j => matchesSubcategory(j, d.key)));
+        subBar.innerHTML = available.map(d => {
+          const cnt = d.key === 'all' ? teamJerseys.length : teamJerseys.filter(j => matchesSubcategory(j, d.key)).length;
+          return `<button class="subcat-filter-btn ${sub === d.key ? 'active' : ''}" data-subcategory="${d.key}">${d.label} <span class="subcat-count">(${cnt})</span></button>`;
+        }).join('');
+        subBar.querySelectorAll('.subcat-filter-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.activeTeamSubcategory = btn.getAttribute('data-subcategory') || 'all';
+            renderTeamFiltered();
+          });
+        });
+      }
+      const list = teamJerseys.filter(j => matchesSubcategory(j, sub));
+      renderJerseyGrid(container, list);
+    }
+
+    renderTeamFiltered();
   }
 
   // Load Single Jersey Detail Panel
@@ -675,32 +961,20 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
-    function checkIsRetro(j) {
-      if (j.type && j.type.toLowerCase() === 'retro') return true;
-      if (j.name && j.name.toLowerCase().includes('retro')) return true;
-      if (j.description && j.description.toLowerCase().includes('retro')) return true;
-      if (j.season) {
-        let match = j.season.match(/(\d{4})/);
-        if (match) {
-          if (parseInt(match[1], 10) < 2023) return true;
-        }
-        match = j.season.match(/^(\d{2})[-/]/);
-        if (match) {
-          let y = parseInt(match[1], 10);
-          if (y > 25 || y < 23) return true; 
-        }
-      }
-      return false;
-    }
-    const isRetro = checkIsRetro(jersey);
+    const isRetro = isRetroJersey(jersey);
     let selectedVersion = isRetro ? 'retro' : 'fan';
     let selectedSize = 'M';
     let printNameText = '';
 
     const priceTiers = {
-      fan: 20,
-      player: 25,
-      retro: 25
+      fan: PRICING.fan,
+      player: PRICING.player,
+      retro: PRICING.retro
+    };
+    const wasTiers = {
+      fan: PRICING.wasFan,
+      player: PRICING.wasPlayer,
+      retro: PRICING.wasRetro
     };
 
     function getCombinedPrice() {
@@ -764,16 +1038,16 @@ document.addEventListener('DOMContentLoaded', () => {
               ${isRetro ? `
               <div class="version-option active" data-version="retro">
                 <h5>Retro Fit</h5>
-                <span>${formatPrice(priceTiers.retro)}</span>
+                <span>${formatPrice(priceTiers.retro)} <span class="version-was">${formatPrice(wasTiers.retro)}</span></span>
               </div>
               ` : `
               <div class="version-option ${selectedVersion === 'fan' ? 'active' : ''}" data-version="fan">
                 <h5>Fan Fit</h5>
-                <span>${formatPrice(priceTiers.fan)}</span>
+                <span>${formatPrice(priceTiers.fan)} <span class="version-was">${formatPrice(wasTiers.fan)}</span></span>
               </div>
               <div class="version-option ${selectedVersion === 'player' ? 'active' : ''}" data-version="player">
                 <h5>Player Fit</h5>
-                <span>${formatPrice(priceTiers.player)}</span>
+                <span>${formatPrice(priceTiers.player)} <span class="version-was">${formatPrice(wasTiers.player)}</span></span>
               </div>
               `}
             </div>
@@ -811,6 +1085,7 @@ document.addEventListener('DOMContentLoaded', () => {
             <div style="display:flex; align-items:baseline; gap:10px; flex-wrap:wrap;">
               <span class="label">Jersey Price:</span>
               <span class="detail-price" id="detail-total-price">${formatPrice(getCombinedPrice())}</span>
+              <span class="detail-price-was" id="detail-was-price">${formatPrice(wasTiers[selectedVersion])}</span>
             </div>
           </div>
 
@@ -917,6 +1192,10 @@ document.addEventListener('DOMContentLoaded', () => {
       const priceText = document.getElementById('detail-total-price');
       if (priceText) {
         priceText.textContent = formatPrice(getCombinedPrice());
+      }
+      const wasText = document.getElementById('detail-was-price');
+      if (wasText) {
+        wasText.textContent = formatPrice(wasTiers[selectedVersion]);
       }
     }
 
@@ -1259,7 +1538,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
     const formData = new FormData(checkoutForm);
-    const selectedCountry = formData.get('country') || state.country || 'United Kingdom';
+    const selectedCountry = formData.get('country') || state.country || 'United Arab Emirates';
     const paymentMethod = formData.get('payment_method') || 'ziina';
 
     const orderData = {
@@ -1269,8 +1548,8 @@ document.addEventListener('DOMContentLoaded', () => {
       country: selectedCountry,
       address: formData.get('address'),
       notes: formData.get('notes'),
-      currency_symbol: state.currencySymbols[state.currency] || '€',
-      currency: state.currency,
+      currency_symbol: 'DHS',
+      currency: 'AED',
       checkout_id: state.checkoutId,
       payment_method: paymentMethod,
       items: state.cart.map(item => ({
@@ -1365,8 +1644,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const items = order.items || [];
     const customerName = order.customer_name || 'Valued Customer';
     const email = order.email || order.customer_email || 'your email';
-    const subtotal = Number(order.subtotal || (order.total - (order.delivery_fee || 5) - (order.name_printing_fee || 0)));
-    const deliveryFee = Number(order.delivery_fee != null ? order.delivery_fee : 5);
+    const subtotal = Number(order.subtotal || (order.total - (order.delivery_fee || PRICING.delivery) - (order.name_printing_fee || 0)));
+    const deliveryFee = Number(order.delivery_fee != null ? order.delivery_fee : PRICING.delivery);
     const namePrintingFee = Number(order.name_printing_fee || 0);
     const grandTotal = Number(order.total);
     const paymentMethodLabel = order.payment_method === 'COD' ? 'Cash on Delivery (COD)' : (order.payment_method || 'Online Payment');
@@ -1951,6 +2230,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     mainNav.querySelectorAll('a').forEach(a => {
       a.addEventListener('click', () => {
+        scrollY = 0;
         hamburger.classList.remove('active');
         mainNav.classList.remove('active');
         unlockScroll();
@@ -2137,7 +2417,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       const orderCards = state.userOrders.map(o => {
         const printFee = Number(o.name_printing_fee || 0);
-        const shipFee = Number(o.delivery_fee || 5);
+        const shipFee = Number(o.delivery_fee != null ? o.delivery_fee : PRICING.delivery);
         const subtotal = Number(o.subtotal || 0);
         return '<div class="confirmation-card" style="text-align:left;padding:28px;margin:16px 0;">' +
           '<div class="confirmation-details" style="border:none;padding:0;margin:0;">' +
@@ -2186,10 +2466,10 @@ document.addEventListener('DOMContentLoaded', () => {
   async function loadAdminDashboard() {
     try {
       const summary = await apiGet('/api/admin/sales/summary');
-      document.getElementById('stat-today-rev').textContent = '€' + Number(summary.today?.revenue_today || 0).toFixed(2);
+      document.getElementById('stat-today-rev').textContent = formatPrice(summary.today?.revenue_today || 0);
       document.getElementById('stat-today-orders').textContent = summary.today?.orders_today || 0;
-      document.getElementById('stat-month-rev').textContent = '€' + Number(summary.thisMonth?.revenue_month || 0).toFixed(2);
-      document.getElementById('stat-total-rev').textContent = '€' + Number(summary.total?.total_revenue || 0).toFixed(2);
+      document.getElementById('stat-month-rev').textContent = formatPrice(summary.thisMonth?.revenue_month || 0);
+      document.getElementById('stat-total-rev').textContent = formatPrice(summary.total?.total_revenue || 0);
       document.getElementById('stat-total-orders').textContent = summary.total?.total_orders || 0;
       document.getElementById('stat-pending').textContent = summary.pendingOrders || 0;
 
@@ -2210,7 +2490,7 @@ document.addEventListener('DOMContentLoaded', () => {
       data: {
         labels: dailySales.map(d => { const dt = new Date(d.date); return (dt.getMonth()+1)+'/'+dt.getDate(); }),
         datasets: [{
-          label: 'Revenue ($)',
+          label: 'Revenue (DHS)',
           data: dailySales.map(d => Number(d.revenue)),
           borderColor: '#f5b042',
           backgroundColor: 'rgba(245,176,66,0.1)',
@@ -2224,7 +2504,7 @@ document.addEventListener('DOMContentLoaded', () => {
         plugins: { legend: { labels: { color: '#aaa' } } },
         scales: {
           x: { ticks: { color: '#666' }, grid: { color: 'rgba(255,255,255,0.05)' } },
-          y: { ticks: { color: '#666', callback: v => '€' + v }, grid: { color: 'rgba(255,255,255,0.05)' } }
+          y: { ticks: { color: '#666', callback: v => v + ' DHS' }, grid: { color: 'rgba(255,255,255,0.05)' } }
         }
       }
     });
@@ -2268,10 +2548,10 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     container.innerHTML = '<div class="admin-table-wrapper"><table class="admin-table"><thead><tr><th>ID</th><th>Customer</th><th>Subtotal</th><th>Printing</th><th>Shipping</th><th>Total</th><th>Status</th><th>Method</th><th>Payment Status</th><th>Date</th></tr></thead><tbody>' +
       orders.map(o => '<tr><td>#' + o.id + '</td><td>' + (o.customer_name || 'Guest') + '</td>' +
-      '<td>€' + Number(o.subtotal || 0).toFixed(2) + '</td>' +
-      '<td>' + (Number(o.name_printing_fee || 0) > 0 ? '€' + Number(o.name_printing_fee).toFixed(2) : '—') + '</td>' +
-      '<td>€' + Number(o.delivery_fee || 5).toFixed(2) + '</td>' +
-      '<td style="font-weight:700;color:var(--accent-gold);">€' + Number(o.total).toFixed(2) + '</td>' +
+      '<td>' + formatPrice(o.subtotal || 0) + '</td>' +
+      '<td>' + (Number(o.name_printing_fee || 0) > 0 ? formatPrice(o.name_printing_fee) : '—') + '</td>' +
+      '<td>' + formatPrice(o.delivery_fee != null ? o.delivery_fee : PRICING.delivery) + '</td>' +
+      '<td style="font-weight:700;color:var(--accent-gold);">' + formatPrice(o.total) + '</td>' +
       '<td style="color:var(--green);text-transform:uppercase;">' + o.status + '</td>' +
       '<td style="text-transform:uppercase;">' + (o.payment_method || '—').toUpperCase() + '</td>' +
       '<td style="text-transform:uppercase;">' + o.payment_status + '</td>' +
@@ -2477,91 +2757,35 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
-  async function initCurrencySystem() {
-    try {
-      const res = await fetch(API_BASE + '/api/exchange-rates');
-      const data = await res.json();
-      if (data && data.rates) {
-        state.exchangeRates = data.rates;
-        if (data.symbols) state.currencySymbols = data.symbols;
-      }
-    } catch (_) {}
-
-    const selectEl = document.getElementById('header-region-select');
-    if (selectEl) {
-      let foundCode = 'DE';
-      for (const [code, info] of Object.entries(COUNTRY_MAP)) {
-        if (info.currency === state.currency || info.name === state.country) {
-          foundCode = code;
-          break;
-        }
-      }
-      selectEl.value = foundCode;
-
-      selectEl.addEventListener('change', (e) => {
-        const info = COUNTRY_MAP[e.target.value] || COUNTRY_MAP['DE'];
-        state.currency = info.currency;
-        state.country = info.name;
-        localStorage.setItem('selected_currency', state.currency);
-        localStorage.setItem('selected_country', state.country);
-
-        const checkoutCountry = document.getElementById('checkout-country');
-        if (checkoutCountry) checkoutCountry.value = state.country;
-
-        if (state.currentPage === 'home') {
-          loadFeaturedJerseys();
-        } else if (state.currentPage === 'catalog') {
-          loadCatalogJerseys(state.activeCategory || 'all');
-        } else if (state.currentPage === 'detail' && state.jerseyId) {
-          loadJerseyDetail(state.jerseyId);
-        } else if (state.currentPage === 'cart') {
-          renderCart();
-        } else if (state.currentPage === 'checkout') {
-          renderCheckoutSummary();
-        }
-        updatePricingInfoStrip();
-      });
-    }
-    updatePricingInfoStrip();
-  }
-
   function updatePricingInfoStrip() {
     const fanEl = document.getElementById('price-fan');
     const playerEl = document.getElementById('price-player');
     const retroEl = document.getElementById('price-retro');
     const delivEl = document.getElementById('price-delivery');
-    if (fanEl) fanEl.textContent = formatPrice(20);
-    if (playerEl) playerEl.textContent = formatPrice(25);
-    if (retroEl) retroEl.textContent = formatPrice(25);
-    if (delivEl) delivEl.textContent = formatPrice(5);
     const customEl = document.getElementById('price-custom');
-    if (customEl) customEl.textContent = '+' + formatPrice(5);
+    if (fanEl) fanEl.innerHTML = `${formatPrice(PRICING.fan)} <span class="pricing-was">${formatPrice(PRICING.wasFan)}</span>`;
+    if (playerEl) playerEl.innerHTML = `${formatPrice(PRICING.player)} <span class="pricing-was">${formatPrice(PRICING.wasPlayer)}</span>`;
+    if (retroEl) retroEl.innerHTML = `${formatPrice(PRICING.retro)} <span class="pricing-was">${formatPrice(PRICING.wasRetro)}</span>`;
+    if (delivEl) delivEl.textContent = formatPrice(PRICING.delivery);
+    if (customEl) customEl.textContent = '+' + formatPrice(PRICING.namePrinting);
   }
 
   function initCategoryFilters() {
-    // Hide category filter buttons that have no products (e.g. Tracksuit),
-    // based on the full catalog so dead buttons never show "no jerseys found".
-    apiGet('/api/jerseys?category=all').then(allData => {
-      if (Array.isArray(allData) && allData.length) {
-        const counts = {};
-        allData.forEach(j => { if (j.type) counts[j.type] = (counts[j.type] || 0) + 1; });
-        document.querySelectorAll('#category-filter-bar .cat-filter-btn').forEach(b => {
-          const cat = b.getAttribute('data-category');
-          const hasAny = cat === 'all' || (counts[cat] || 0) > 0;
-          b.style.display = hasAny ? '' : 'none';
-        });
-      }
-    });
-
     document.querySelectorAll('#category-filter-bar .cat-filter-btn').forEach(btn => {
       btn.addEventListener('click', () => {
-        document.querySelectorAll('#category-filter-bar .cat-filter-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        const cat = btn.getAttribute('data-category');
+        const cat = btn.getAttribute('data-category') || 'all';
         state.activeCategory = cat;
-        loadCatalogJerseys(cat);
+        loadCatalogJerseys(cat, null, state.activeSubcategory, state.activeTeamFilter);
       });
     });
+
+    const teamSelect = document.getElementById('catalog-team-filter');
+    if (teamSelect) {
+      teamSelect.addEventListener('change', (e) => {
+        state.activeTeamFilter = e.target.value || 'all';
+        renderCatalogState();
+      });
+    }
 
     document.querySelectorAll('#home-filter-bar .cat-filter-btn').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -2571,11 +2795,18 @@ document.addEventListener('DOMContentLoaded', () => {
         loadFeaturedJerseys(filter);
       });
     });
+
+    document.querySelectorAll('#teams-filter-bar .cat-filter-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.activeTeamsGroup = btn.getAttribute('data-team-group') || 'all';
+        renderTeamsList();
+      });
+    });
   }
 
   // ─── INIT ───────────────────────────────────────────────────────────────
 
-  initCurrencySystem();
+  updatePricingInfoStrip();
   initCategoryFilters();
 
   // Check if user is already logged in

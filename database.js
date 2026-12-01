@@ -146,7 +146,7 @@ async function initialize() {
         jersey_id INTEGER NOT NULL REFERENCES jerseys(id) ON DELETE CASCADE,
         version TEXT NOT NULL CHECK(version IN ('fan','player','retro')),
         size TEXT NOT NULL CHECK(size IN ('S','M','L','XL','2XL')),
-        price NUMERIC NOT NULL DEFAULT 20,
+        price NUMERIC NOT NULL DEFAULT 75,
         stock INTEGER NOT NULL DEFAULT 100,
         sku TEXT UNIQUE,
         active INTEGER DEFAULT 1
@@ -179,7 +179,7 @@ async function initialize() {
         shipping_address_id INTEGER REFERENCES addresses(id),
         notes TEXT,
         subtotal NUMERIC NOT NULL DEFAULT 0,
-        delivery_fee NUMERIC NOT NULL DEFAULT 5,
+        delivery_fee NUMERIC NOT NULL DEFAULT 20,
         name_printing_fee NUMERIC NOT NULL DEFAULT 0,
         total NUMERIC NOT NULL DEFAULT 0,
         status TEXT NOT NULL DEFAULT 'pending'
@@ -297,6 +297,13 @@ async function initialize() {
     try { await pgPool.query('ALTER TABLE orders ADD COLUMN paid_at TIMESTAMP'); } catch(e){}
     try { await pgPool.query('ALTER TABLE orders ADD COLUMN checkout_id TEXT UNIQUE'); } catch(e){}
 
+    // Normalize variant pricing rules in Dirhams (DHS): Fan = 75, Player = 85, Retro = 100
+    try {
+      await pgPool.query("UPDATE variants SET price = 75 WHERE version = 'fan' AND price != 75");
+      await pgPool.query("UPDATE variants SET price = 85 WHERE version = 'player' AND price != 85");
+      await pgPool.query("UPDATE variants SET price = 100 WHERE version = 'retro' AND price != 100");
+    } catch (e) { console.error('Error normalizing PG variant prices:', e.message); }
+
     // Ensure admin exists in PG
     const adminEmail = process.env.ADMIN_EMAIL || 'admin@kickoff.com';
     const adminPassword = process.env.ADMIN_PASSWORD || 'admin123';
@@ -353,7 +360,7 @@ async function initialize() {
       jersey_id INTEGER NOT NULL REFERENCES jerseys(id) ON DELETE CASCADE,
       version TEXT NOT NULL CHECK(version IN ('fan','player','retro')),
       size TEXT NOT NULL CHECK(size IN ('S','M','L','XL','2XL')),
-      price REAL NOT NULL DEFAULT 20,
+      price REAL NOT NULL DEFAULT 75,
       stock INTEGER NOT NULL DEFAULT 100,
       sku TEXT UNIQUE,
       active INTEGER DEFAULT 1
@@ -395,7 +402,7 @@ async function initialize() {
       shipping_address_id INTEGER REFERENCES addresses(id),
       notes TEXT,
       subtotal REAL NOT NULL DEFAULT 0,
-      delivery_fee REAL NOT NULL DEFAULT 5,
+      delivery_fee REAL NOT NULL DEFAULT 20,
       name_printing_fee REAL NOT NULL DEFAULT 0,
       total REAL NOT NULL DEFAULT 0,
       status TEXT NOT NULL DEFAULT 'pending'
@@ -535,10 +542,10 @@ async function initialize() {
     d.prepare('INSERT INTO customers (name, email, password_hash, is_admin) VALUES (?, ?, ?, 1)').run('Admin', adminEmail, hash);
   }
 
-  // Normalize variant pricing rules: Fan = €20, Player = €25, Retro = €25
-  d.exec("UPDATE variants SET price = 20 WHERE version = 'fan'");
-  d.exec("UPDATE variants SET price = 25 WHERE version = 'player'");
-  d.exec("UPDATE variants SET price = 25 WHERE version = 'retro'");
+  // Normalize variant pricing rules in Dirhams (DHS): Fan = 75, Player = 85, Retro = 100
+  d.exec("UPDATE variants SET price = 75 WHERE version = 'fan'");
+  d.exec("UPDATE variants SET price = 85 WHERE version = 'player'");
+  d.exec("UPDATE variants SET price = 100 WHERE version = 'retro'");
   d.exec("UPDATE jerseys SET featured = 1 WHERE id IN (SELECT id FROM jerseys ORDER BY id LIMIT 36)");
   d.exec("UPDATE jerseys SET season = '2025-26' WHERE id IN (SELECT id FROM jerseys WHERE season LIKE '%2023%' OR season LIKE '%2022%' OR season = '' OR season IS NULL LIMIT 40)");
   d.exec("UPDATE jerseys SET type = 'training', name = REPLACE(name, 'Home Kit', 'Training Kit') WHERE id IN (SELECT id FROM jerseys WHERE id % 10 = 3 LIMIT 12)");
