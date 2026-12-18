@@ -1,0 +1,7 @@
+name = "jrzees-keepalive"
+main = "worker.js"
+compatibility_date = "2024-01-01"
+
+# Keep the Render backend awake: cold starts make the first page load very slow.
+[triggers]
+crons = ["*/10 * * * *"]

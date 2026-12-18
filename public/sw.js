@@ -1,4 +1,4 @@
-const CACHE_NAME = 'jrzees-v6.0.0';
+const CACHE_NAME = 'jrzees-v6.1.0';
 
 // Install — skip waiting, take control immediately
 self.addEventListener('install', (e) => {
@@ -70,21 +70,24 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
-  // CSS/JS: NetworkFirst with cache fallback to prevent stale styles
+  // CSS/JS: CacheFirst — asset URLs carry a ?v= cache-buster, so a cached copy
+  // is always the right version. Refreshes in the background for the next visit.
   if (
     url.pathname.endsWith('.css') ||
     url.pathname.endsWith('.js')
   ) {
     e.respondWith(
-      fetch(req)
-        .then((res) => {
-          if (res.ok) {
-            const clone = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
-          }
-          return res;
-        })
-        .catch(() => caches.match(req))
+      caches.open(CACHE_NAME).then(async (cache) => {
+        const cached = await cache.match(req);
+        const network = fetch(req)
+          .then((res) => {
+            if (res && res.ok) cache.put(req, res.clone());
+            return res;
+          })
+          .catch(() => cached);
+        return cached || network;
+      })
     );
+    return;
   }
 });

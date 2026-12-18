@@ -2809,35 +2809,35 @@ document.addEventListener('DOMContentLoaded', () => {
   updatePricingInfoStrip();
   initCategoryFilters();
 
-  // Check if user is already logged in
-  checkAuth().then(() => {
-    // Handle Ziina Checkout return (full page redirect)
-    const urlParams = new URLSearchParams(window.location.search);
-    const checkoutStatus = urlParams.get('checkout');
-    const orderId = urlParams.get('order_id');
+  // Render the first page IMMEDIATELY — never block first paint on the auth round-trip.
+  const urlParams = new URLSearchParams(window.location.search);
+  const checkoutStatus = urlParams.get('checkout');
+  const orderId = urlParams.get('order_id');
 
-    if (checkoutStatus === 'success' && orderId) {
-      state.cart = [];
-      saveCart();
-      updateCartCount();
-      state.checkoutId = null;
+  if (checkoutStatus === 'success' && orderId) {
+    state.cart = [];
+    saveCart();
+    updateCartCount();
+    state.checkoutId = null;
 
-      navigateTo('order-confirmed');
-      renderOrderConfirmation(orderId);
-      window.history.replaceState({}, '', window.location.pathname);
-    } else if (checkoutStatus === 'cancel' || checkoutStatus === 'failed') {
-      const msg = document.createElement('div');
-      msg.style.cssText = 'position:fixed;top:100px;left:50%;transform:translateX(-50%);background:#ef4444;color:white;padding:16px 32px;border-radius:12px;z-index:9999;font-weight:600;letter-spacing:0.5px;';
-      msg.textContent = checkoutStatus === 'cancel'
-        ? 'Payment cancelled. Your cart items are still saved.'
-        : 'Payment failed. Please try again.';
-      document.body.appendChild(msg);
-      setTimeout(() => msg.remove(), 4000);
-      window.history.replaceState({}, '', window.location.pathname);
-      navigateTo('cart');
-    } else {
-      navigateTo('home');
-    }
-  });
+    navigateTo('order-confirmed');
+    renderOrderConfirmation(orderId);
+    window.history.replaceState({}, '', window.location.pathname);
+  } else if (checkoutStatus === 'cancel' || checkoutStatus === 'failed') {
+    const msg = document.createElement('div');
+    msg.style.cssText = 'position:fixed;top:100px;left:50%;transform:translateX(-50%);background:#ef4444;color:white;padding:16px 32px;border-radius:12px;z-index:9999;font-weight:600;letter-spacing:0.5px;';
+    msg.textContent = checkoutStatus === 'cancel'
+      ? 'Payment cancelled. Your cart items are still saved.'
+      : 'Payment failed. Please try again.';
+    document.body.appendChild(msg);
+    setTimeout(() => msg.remove(), 4000);
+    window.history.replaceState({}, '', window.location.pathname);
+    navigateTo('cart');
+  } else {
+    navigateTo('home');
+  }
+
+  // Auth only refreshes the header icons — run it in the background
+  checkAuth();
 });
 
